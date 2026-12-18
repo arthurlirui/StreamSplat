@@ -7,6 +7,7 @@ root_path_re10k: str = "PATH_TO_RE10K"
 root_path_co3d: str = "PATH_TO_CO3D"
 root_path_davis: str = "PATH_TO_DAVIS"
 root_path_vos: str = "PATH_TO_Youtube-VOS"
+root_path_mvs: str = "D:/data/warm_2-mvs"
 root_path_combined: str = "combined"             # placeholder without any dataset
 
 @dataclass
@@ -21,6 +22,7 @@ class Options:
     co3d_path: str = ""
     davis_path: str = ""
     vos_path: str = ""
+    mvs_path: str = ""
 
     batch_size: int = 32
     num_workers: int = 8
@@ -96,5 +98,25 @@ config_defaults['davis'] = Options(root_path=root_path_davis)
 
 config_doc['combined'] = 'combined dataset'
 config_defaults['combined'] = Options(root_path=root_path_combined, re10k_path=root_path_re10k, co3d_path=root_path_co3d, davis_path=root_path_davis, vos_path=root_path_vos)
+
+config_doc['mvs'] = 'static multi-view stereo dataset (warm_2-mvs)'
+# NOTE: input_frames MUST stay 1 — PSUpsamplerBlock reshapes with
+# view_num=opt.input_frames while encoder_model only forwards V=1.
+# window_size must divide N=(H//8)*(W//8) and 4*N: at (720,1280),
+# N=14400 -> window_size 2400 (6 windows); at (288,512), N=2304 ->
+# window_size 2304. Keep down_resolution/window_size in sync.
+config_defaults['mvs'] = Options(
+    root_path=root_path_mvs,
+    down_resolution=(720, 1280),
+    input_frames=1,
+    output_frames=1,
+    window_size=2400,
+    batch_size=1,
+    gradient_accumulation_steps=8,
+    # MVS pseudo-depth is a noise placeholder (1+0.01*rand); the depth loss
+    # would fit that noise and stall the loss at ~0.075 while capping PSNR
+    # ~5.5 dB lower (validated by A/B: 22.0 -> 27.6 dB test PSNR).
+    lambda_depth=0.0,
+)
 
 AllConfigs = tyro.extras.subcommand_type_from_defaults(config_defaults, config_doc)

@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+*.pth
+
+# Training artifacts & workspaces (checkpoints, demo videos, curves)
+workspace*/
+wandb/
+
+# Build artifacts
+build/
+dist/
+
+# IDE
+.idea/
+.vscode/

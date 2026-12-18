@@ -11,6 +11,7 @@ from datasets.provider_re10k_map import Re10kMapDataset as Re10kDataset
 from datasets.provider_davis import DAVISDataset as DavisDataset
 from datasets.provider_vos import VOSDataset as VOSDataset
 from datasets.provider_combined import CombinedDataset
+from datasets.provider_mvs import MVSDataset
 from datasets.augmentv2 import augment_batch
 from model.encoder_model import StaticEncoder
 from configs.options import AllConfigs
@@ -42,7 +43,8 @@ def main():
         "re10k": Re10kDataset, 
         "davis": DavisDataset,
         'vos': VOSDataset,
-        'combined': CombinedDataset
+        'combined': CombinedDataset,
+        'mvs': MVSDataset,
     }
     
     for key, Dataset in dataset_map.items():
@@ -68,6 +70,7 @@ def main():
         pin_memory=True,
         shuffle=not isinstance(train_dataset, torch.utils.data.IterableDataset),
         drop_last=True,
+        persistent_workers=opt.num_workers > 0,
     )
 
     test_dataset = Dataset(opt=opt, shuffle=True, training=False)
@@ -77,6 +80,7 @@ def main():
         num_workers=opt.num_workers,
         pin_memory=True,
         drop_last=False,
+        persistent_workers=opt.num_workers > 0,
     )
     
     model = StaticEncoder(opt)
@@ -150,6 +154,7 @@ def main():
                 pin_memory=True,
                 shuffle=not isinstance(train_dataset, torch.utils.data.IterableDataset),
                 drop_last=True,
+                persistent_workers=opt.num_workers > 0,
             )
             train_dataloader = accelerator.prepare(train_dataloader)
             print(f"Updated current batch size to {current_batch_size}")
@@ -194,6 +199,7 @@ def main():
                 pin_memory=True,
                 shuffle=not isinstance(train_dataset, torch.utils.data.IterableDataset),
                 drop_last=True,
+                persistent_workers=opt.num_workers > 0,
             )
             train_dataloader = accelerator.prepare(train_dataloader)
             trainloader_len_rank = len(train_dataloader)
@@ -208,6 +214,7 @@ def main():
         depth_loss = 0.0
         total_lpips = 0.0
         total_ssim = 0.0
+        total_reg_loss = 0.0
         opt.epoch = epoch
 
         if accelerator.is_main_process:
@@ -240,7 +247,7 @@ def main():
                 for name, param in model.named_parameters():
                     if param.grad is not None:
                         if torch.isnan(param.grad).any() or torch.isinf(param.grad).any():
-                        torch.nan_to_num(param.grad, nan=0, posinf=1e5, neginf=-1e5, out=param.grad)
+                            torch.nan_to_num(param.grad, nan=0, posinf=1e5, neginf=-1e5, out=param.grad)
                 
                 if accelerator.sync_gradients:
                     accelerator.clip_grad_norm_(model.parameters(), opt.gradient_clip)
@@ -265,6 +272,7 @@ def main():
             if current_time - last_checkpoint_time >= 1800:  # 30 minutes = 1800 seconds
                 accelerator.wait_for_everyone()
                 accelerator.save_state(output_dir=os.path.join(opt.workspace, 'checkpoint_latest'))
+                torch.cuda.empty_cache()  # save_state inflates the caching allocator
                 last_checkpoint_time = current_time
                 accelerator.wait_for_everyone()
 
@@ -305,6 +313,7 @@ def main():
         if epoch % 10 == 0 or epoch == opt.num_epochs - 1:
             accelerator.wait_for_everyone()
             accelerator.save_state(output_dir=os.path.join(opt.workspace, 'checkpoint_ep{:03d}'.format(epoch)))
+            torch.cuda.empty_cache()  # save_state inflates the caching allocator
         accelerator.wait_for_everyone()
         
     print("\nTraining complete.")

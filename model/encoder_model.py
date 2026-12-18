@@ -62,7 +62,9 @@ class StaticEncoder(nn.Module):
     def forward_gaussians(self, frames, depths, cond_times=None):
         # frames: [B, V, C, H, W]
         # return: gaussians: [B, N, D]
-        decoder_out = self.model(frames, depths, cond_times=cond_times)
+        # GSPredictor.forward returns (outputs_dict, prior_params); the
+        # caller indexes the dict, so unpack the tuple here.
+        decoder_out, _prior = self.model(frames, depths, cond_times=cond_times)
         return decoder_out
 
     def forward(self, data, step_ratio=0.0):
